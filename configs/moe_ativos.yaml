@@ -1,0 +1,10 @@
+# Treino 2: MoE com os mesmos parâmetros ATIVOS por token que o vanilla.
+# Cada token passa por 2 especialistas de dimensão oculta 512: 2 x 512 = 1024 = 4 x emb_dim,
+# o mesmo custo de FFN por token do vanilla. Total: 8 x 512 = 4x os parâmetros de FFN.
+variante: moe_ativos
+moe:
+  n_especialistas: 8
+  top_k: 2
+  hidden_dim: 512
+treino:
+  alpha_aux: 0.01          # coeficiente do Switch Transformer

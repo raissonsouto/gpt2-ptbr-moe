@@ -1,0 +1,8 @@
+# Ablação (H3): o treino 2 sem a loss de balanceamento. Testa se a utilização colapsa.
+variante: moe_ativos
+moe:
+  n_especialistas: 8
+  top_k: 2
+  hidden_dim: 512
+treino:
+  alpha_aux: 0.0

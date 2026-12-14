@@ -1,6 +1,8 @@
-# Base configuration shared by every run (Atividade 1, PPGCC/UFCG).
-model:
-  vocab_size: 16000
+# Configuração comum a todos os treinos (Atividade 1, PPGCC/UFCG).
+# Cada configs/<experimento>.yaml sobrescreve só o que muda.
+
+gpt:                       # dicionário GPT_CONFIG do livro
+  vocab_size: 16000        # tokenizador de referência (data/tokenizer_16k)
   context_length: 256
   emb_dim: 256
   n_heads: 4
@@ -8,17 +10,19 @@ model:
   drop_rate: 0.1
   qkv_bias: false
 
-tokenizer: data/tokenizer.json   # 16k BPE reference tokenizer
-
-train:
-  seed: 123
-  epochs: 1                      # ~27M tokens
-  mixed_precision: fp16          # T4 has no native bf16
-  warmup: linear
-  lr_schedule: cosine
+treino:
+  seed: 123                # mesma semente: mesma inicialização e mesma ordem dos lotes
+  batch_size: 64           # 64 x 256 = 16.384 tokens por passo; 1.675 passos = 1 época (~27M tokens)
+  lr_max: 4.0e-4
+  lr_min: 4.0e-5
+  frac_warmup: 0.05        # warmup linear em 5% dos passos, depois cosine decay
+  weight_decay: 0.1        # só nas matrizes
   grad_clip: 1.0
-  eval_every: 0.1                # fraction of training
-  checkpoint_every: 500          # steps
+  amp: true                # fp16 + GradScaler (a T4 não tem bf16 nativo)
+  fused: true              # AdamW fused
+  compile: true            # torch.compile
+  ckpt_cada: 500           # passos
+  alpha_aux: 0.0           # peso da loss de balanceamento (só no MoE)
 
 prompts:
   - "Nos últimos anos,"

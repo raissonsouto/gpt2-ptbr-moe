@@ -1,8 +1,4 @@
 torch>=2.3
 tokenizers
-tiktoken
 numpy
-pandas
-matplotlib
-pyyaml
-tensorboard
+# also: pip install --no-deps llms-from-scratch (its full deps pull in TensorFlow)

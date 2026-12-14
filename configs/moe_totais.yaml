@@ -1,0 +1,10 @@
+# Treino 3: MoE com os mesmos parâmetros TOTAIS que o vanilla.
+# 8 especialistas de dimensão oculta 128: 8 x 128 = 1024, o mesmo FFN do vanilla dividido em 8.
+# Cada token usa 2 x 128 = 256, ou seja, 1/4 do custo de FFN por token do vanilla.
+variante: moe_totais
+moe:
+  n_especialistas: 8
+  top_k: 2
+  hidden_dim: 128
+treino:
+  alpha_aux: 0.01

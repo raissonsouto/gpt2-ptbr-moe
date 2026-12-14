@@ -3,12 +3,14 @@ __pycache__/
 .venv/
 .ipynb_checkpoints/
 
-# Data and checkpoints (too large; hashes go in the README)
-data/*
-!data/README.md
+# Corpus (course package, not versioned) and checkpoints (too large; hashes go in the README)
+corpus/
 checkpoints/
 *.pt
 *.pth
 *.safetensors
 
 wandb/
+
+# Saída local de scripts/train.py e do notebook fora do Colab
+runs/

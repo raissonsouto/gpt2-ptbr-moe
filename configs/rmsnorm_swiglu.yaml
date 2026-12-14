@@ -1,0 +1,5 @@
+# Treino 4: RMSNorm no lugar da LayerNorm e SwiGLU no lugar do FFN com GELU (estilo Llama).
+# SwiGLU tem 3 matrizes: 3 x 256 x h = 2 x 256 x 1024 dá h ~ 683. Usamos 688 (múltiplo de 16,
+# melhor para os tensor cores em fp16): +2.816 parâmetros por camada (+0,1% no total).
+variante: rmsnorm_swiglu
+swiglu_hidden: 688
