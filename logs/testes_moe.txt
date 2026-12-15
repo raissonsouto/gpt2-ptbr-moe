@@ -1,0 +1,8 @@
+# Testes da camada MoE (notebook 02_semana2_moe_e_modificacao.ipynb, seção 14.1)
+# Reexecutados em CPU em 2026-12-14, com as células do notebook sem alterações:
+# 37 (só as definições de MHASDPA e novo_modelo), 49 (MoE, novo_modelo_moe) e 51 (testes). torch 2.15.0+cpu.
+
+MoE com 1 especialista vs. FFN do livro: diferença máxima 0.0e+00
+L_aux com roteador aleatório: 1.032
+L_aux com tudo nos especialistas 0 e 1: 4.000 | escolhas: [32, 32, 0, 0, 0, 0, 0, 0]
+Posições 0–19 iguais depois de trocar os tokens 20–31: True

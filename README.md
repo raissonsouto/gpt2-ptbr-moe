@@ -60,7 +60,7 @@ Bits per byte of a checkpoint on a text file (the test set, once released), with
 pip install -r requirements.txt
 pip install --no-deps llms-from-scratch
 
-python scripts/evaluate.py --checkpoint moe_ativos.pt --texto corpus/test.txt \
+python scripts/evaluate.py --checkpoint checkpoints/moe_ativos.pt --texto corpus/test.txt \
     --tokenizador corpus/tokenizer_16k/tokenizer.json
 ```
 
@@ -73,12 +73,23 @@ The script rebuilds the architecture (vanilla, MoE or RMSNorm + SwiGLU) from the
 | `configs/` | One configuration file per experiment, on top of `base.yaml` (documentation; the notebook does not read them). |
 | `scripts/` | `evaluate.py`: bits per byte of a checkpoint on a text file. |
 | `notebooks/` | `01`: week 1, pipeline benchmark and first vanilla run. `02_semana2`: all runs, results and expert analysis (final results). |
-| `logs/` | Versioned training logs. Every number in the paper comes from here. |
+| `logs/` | Versioned logs: training, benchmarks, expert analysis, samples and the MoE layer tests. Every number in the paper comes from them or from the saved notebook outputs. |
 | `paper/` | Paper in SBC format. |
 
 ## Checkpoints
 
-The checkpoints are the training checkpoints saved by the notebook (weights, optimizer and training state) and are kept on Google Drive. Their SHA-256 hashes, from [`logs/hashes.md`](logs/hashes.md):
+The checkpoints are the training checkpoints saved by the notebook (weights, optimizer and training state), attached to the [`checkpoints` release](https://github.com/raissonsouto/gpt2-ptbr-moe/releases/tag/checkpoints) of this repository. Download them and check their hashes before use:
+
+```sh
+mkdir -p checkpoints
+for f in vanilla.pt moe_ativos.pt moe_totais.pt rmsnorm_swiglu.pt moe_sem_aux.pt SHA256SUMS; do
+  curl -L -o checkpoints/$f \
+    https://github.com/raissonsouto/gpt2-ptbr-moe/releases/download/checkpoints/$f
+done
+(cd checkpoints && sha256sum -c SHA256SUMS)
+```
+
+They are pickled PyTorch files: load them with `torch.load(path, weights_only=True)`, as `scripts/evaluate.py` does. Their SHA-256 hashes, from [`logs/hashes.md`](logs/hashes.md):
 
 | Model | File | SHA-256 |
 | --- | --- | --- |

@@ -4,9 +4,10 @@
 \usepackage{graphicx,url}
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
-\usepackage[brazil]{babel}
+\usepackage[brazilian]{babel}
 \usepackage{booktabs}
 \usepackage{amsmath,amssymb}
+\usepackage{microtype}
 
 \graphicspath{{figuras/}}
 
@@ -27,460 +28,366 @@ Um estudo com GPT-2 treinado do zero em português}
 \maketitle
 
 \begin{abstract}
-  % TODO: abstract em inglês (máx. 10 linhas). Escrever por último.
+  Mixture of Experts (MoE) models activate only part of their parameters per
+  token, but their gains were measured mostly at billions of parameters. Under a fixed token budget, we compare an 11M-parameter GPT-2, trained from scratch on a T4 GPU on Portuguese academic text, against MoE and dense variants. With the same
+  active parameters, an 8-expert top-2 MoE lowers bits per byte by 1.9\%, but loses 31\% of throughput. With the same total parameters, it
+  loses both quality and throughput. Without the load-balancing loss, routing
+  becomes unbalanced, and experts split by token form, such as punctuation and
+  citations, not by domain. RMSNorm with SwiGLU reaches two
+  thirds of the MoE gain at no extra cost.
 \end{abstract}
 
 \begin{resumo}
-  % TODO: resumo em português (máx. 10 linhas). Escrever por último.
+  Modelos \emph{Mixture of Experts} (MoE) ativam só parte dos parâmetros por
+  \emph{token}, mas seus ganhos foram medidos sobretudo em bilhões de
+  parâmetros. Este trabalho compara, com o mesmo orçamento de \emph{tokens}, um GPT-2 de 11 milhões de parâmetros, treinado do zero numa GPU T4 sobre textos acadêmicos em português, a variantes MoE e densas. Com os
+  mesmos parâmetros ativos, um MoE com 8 especialistas e top-2 reduz os bits por \emph{byte} em 1,9\%, mas perde 31\% da vazão. Com os
+  mesmos parâmetros totais, perde em qualidade e em vazão. Sem a perda de
+  balanceamento, o roteador se desequilibra, e os especialistas se dividem
+  pela forma do \emph{token}, como pontuação e citações, não pela área. RMSNorm com SwiGLU alcança dois terços do ganho do MoE sem custo.
 \end{resumo}
 
-% Limite: 8 páginas no modelo SBC.
+% Limite: 8 páginas no modelo SBC, referências incluídas.
 % Rubrica (Nota B): motivação/hipóteses/relacionados 2,0; desenho
 % experimental 2,5; resultados e análise 3,0; limitações 1,0; escrita 1,5.
 
 \section{Introdução}\label{sec:intro}
 
-Os modelos de linguagem de grande escala (LLMs, \emph{Large Language
-Models}) são, em sua maioria, \emph{Transformers} do tipo
-\emph{decoder-only}, isto é, redes que leem o texto da esquerda para a
-direita e aprendem a prever o próximo \emph{token}~\cite{vaswani2017attention,radford2019gpt2}.
-Nesses modelos, chamados densos, cada \emph{token} passa por todos os
-parâmetros, e o custo de treino e de inferência cresce junto com o
-tamanho do modelo. O \emph{Mixture of Experts} (MoE) desfaz esse vínculo:
-troca a rede \emph{feed-forward} (FFN) de cada bloco por várias redes
-menores, os especialistas, e por um roteador que escolhe poucos deles
-para cada \emph{token}~\cite{shazeer2017moe}. O modelo ganha parâmetros
-sem que o custo por \emph{token} cresça na mesma proporção, ideia que
-levou o Switch Transformer a trilhões de parâmetros~\cite{fedus2022switch}
-e que está em modelos abertos recentes, como o Mixtral, com oito
-especialistas dos quais dois são usados por \emph{token}~\cite{jiang2024mixtral}.
+Um modelo de linguagem estima a probabilidade de uma sequência de texto, em
+geral prevendo cada \emph{token} a partir dos anteriores. Treinados em grandes
+volumes de texto, esses modelos resolvem tarefas como tradução e resposta a
+perguntas sem treino específico~\cite{radford2019gpt2} e se tornaram a base
+de assistentes e ferramentas de programação.
 
-Esses ganhos, porém, foram medidos em grande escala, com bilhões de
-parâmetros e de \emph{tokens} de treino. Em escala reduzida, não é claro
-que o MoE compense. Com oito especialistas e dois por \emph{token}, cada
-especialista recebe, em média, só um quarto dos dados, e o roteador
-precisa aprender a distribuir os \emph{tokens} sem concentrá-los em
-poucos especialistas, o que exige uma função de perda (\emph{loss})
-auxiliar de balanceamento~\cite{fedus2022switch}. A comparação também depende do que
-se mantém fixo. Com os mesmos parâmetros ativos por \emph{token}, o MoE
-custa o mesmo por \emph{token} que o modelo denso, mas ocupa mais memória;
-com os mesmos parâmetros totais, ocupa a mesma memória, mas cada
-\emph{token} usa só uma fração do modelo. Além disso, o despacho dos
-\emph{tokens} aos especialistas tem um custo próprio, que pode anular o
-ganho de vazão numa GPU modesta, como a NVIDIA T4 usada neste trabalho.
+Nos modelos densos, como o GPT-2 (\emph{Generative Pre-trained Transformer
+2})~\cite{radford2019gpt2}, cada \emph{token} passa por todos os parâmetros, e o custo cresce com o tamanho do modelo. O \emph{Mixture of Experts} (MoE) quebra essa ligação:
+troca a rede \emph{feed-forward} (FFN) de cada bloco por vários especialistas
+e um roteador que ativa poucos deles por \emph{token}~\cite{shazeer2017moe},
+o que aumenta a capacidade pelo mesmo custo por \emph{token}. A ideia levou o
+Switch Transformer a trilhões de parâmetros~\cite{fedus2022switch} e está no
+Mixtral~\cite{jiang2024mixtral}, mas foi pouco explorada em escala reduzida. Há também melhorias que mantêm o modelo denso, sem acrescentar parâmetros, como trocar a normalização pela \emph{Root Mean Square Normalization} (RMSNorm)~\cite{zhang2019rmsnorm} e a FFN pela \emph{Swish-Gated Linear Unit} (SwiGLU)~\cite{shazeer2020glu}. Em escala reduzida, ficam perguntas em aberto. A capacidade extra do MoE compensa, ou o custo de distribuir os \emph{tokens} entre os especialistas consome o ganho? O roteador mantém os especialistas equilibrados? O que cada especialista aprende? E as melhorias densas já trariam ganho?
 
-Este trabalho investiga essa questão com uma pergunta central: o que um
-MoE ganha sobre o modelo denso, na mesma escala e com o mesmo orçamento?
-O ponto de partida é o GPT-2 implementado no livro de
-Raschka~\cite{raschka2024build}, numa configuração de cerca de 11 milhões
-de parâmetros, treinado do zero sobre as introduções de 23.026 trabalhos
-acadêmicos da UFCG, de 11 centros. Todos os treinos usam o mesmo
-orçamento, uma época do conjunto de treino, isto é, cerca de 27 milhões
-de \emph{tokens}, além da mesma semente e do mesmo cronograma de taxa de
-aprendizado (\emph{learning rate}):
+Para responder a essas perguntas, no escopo da disciplina de Modelos de
+Linguagem de Grande Escala do Programa de Pós-Graduação em Ciência da
+Computação (PPGCC) da Universidade Federal de Campina Grande (UFCG), este
+trabalho compara quatro treinos com o mesmo orçamento de \emph{tokens}, numa
+unidade de processamento gráfico (GPU) T4, sobre introduções de trabalhos da
+UFCG rotuladas pelo centro acadêmico de origem:
 
-\begin{itemize}
-  \item \textbf{Treino 1:} o GPT-2 do livro (\emph{vanilla}) com o
-    \emph{pipeline} de treino otimizado, referência das comparações;
-  \item \textbf{Treino 2:} MoE com oito especialistas, dois por
-    \emph{token}, e os mesmos parâmetros ativos por \emph{token} do \emph{vanilla};
-  \item \textbf{Treino 3:} MoE com os mesmos parâmetros totais do \emph{vanilla},
-    cujo FFN é dividido em oito especialistas menores;
-  \item \textbf{Treino 4:} o \emph{vanilla} com RMSNorm e SwiGLU no lugar da
-    LayerNorm e do FFN com GELU~\cite{zhang2019rmsnorm,shazeer2020glu},
-    com o mesmo número de parâmetros.
-\end{itemize}
+\begin{enumerate}\setlength{\itemsep}{0pt}
+  \item \emph{Vanilla}: o GPT-2 de Raschka~\cite{raschka2024build}, com 11,4
+  milhões de parâmetros.
+  \item MoE com os mesmos parâmetros ativos por \emph{token} que o
+  \emph{vanilla}.
+  \item MoE com os mesmos parâmetros totais que o \emph{vanilla}.
+  \item \emph{Vanilla} com RMSNorm e SwiGLU.
+\end{enumerate}
 
-Além da qualidade, medida em bits por byte (BPB) na validação, o estudo
-analisa como o roteador usa os especialistas: se a utilização colapsa em
-poucos deles e se eles se especializam pelo tipo de \emph{token}, como
-números, pontuação e citações, ou pela área do trabalho. As contribuições
-são um \emph{pipeline} de treino otimizado para a T4, que multiplicou por
-3,27 a vazão do modelo de referência e reduziu a memória de pico em 35\%;
-uma implementação de MoE sobre o código do livro, testada contra o FFN
-original; a comparação dos quatro modelos sob o mesmo orçamento; e a
-análise do roteamento por tipo de \emph{token} e por área. O código, os
-\emph{logs} e os \emph{checkpoints}, com seus \emph{hashes}, estão no
-repositório público do trabalho\footnote{\url{https://github.com/raissonsouto/gpt2-ptbr-moe}}.
-A Seção~\ref{sec:hipoteses} apresenta as hipóteses, registradas antes dos
-treinos. A Seção~\ref{sec:relacionados} discute os trabalhos
-relacionados, e a Seção~\ref{sec:metodologia} descreve o corpus, os
-modelos e o protocolo experimental. A Seção~\ref{sec:resultados}
-apresenta os resultados, discutidos na Seção~\ref{sec:discussao}. A
-Seção~\ref{sec:limitacoes} analisa as limitações e as ameaças à validade,
-e a Seção~\ref{sec:conclusao} conclui o trabalho.
+\noindent O \emph{vanilla} é a referência. O treino~2 testa se a capacidade
+extra compensa, com o mesmo custo por \emph{token}. O treino~3, com os mesmos
+parâmetros e um quarto da computação de FFN, testa se distribuir os \emph{tokens} entre os especialistas consome a economia. Uma variante do treino~2 sem a perda de balanceamento do roteador (treino~2b) testa o equilíbrio, e o treino~4 mede o ganho das melhorias densas. A qualidade é medida em bits por \emph{byte} (BPB) na validação, os
+bits que o modelo gasta, em média, para codificar cada \emph{byte} do texto,
+e o custo, pela vazão, em \emph{tokens} por segundo. As hipóteses testadas são:
 
-\section{Hipóteses}\label{sec:hipoteses}
-
-As hipóteses a seguir foram registradas antes dos treinos, cada uma com a
-medida que a confirma ou refuta.
-
-\begin{description}
-  \item[H1 (MoE com os mesmos parâmetros ativos).] O MoE com os mesmos
-  parâmetros ativos por \emph{token} do \emph{vanilla} (treino~2) atinge BPB
-  de validação menor que o \emph{vanilla}. Ele tem quatro vezes mais
-  parâmetros de FFN pelo mesmo custo por \emph{token}, o argumento central
-  de~\cite{shazeer2017moe,fedus2022switch}. O risco, nesta escala, é que cada
-  especialista vê, em média, só um quarto dos \emph{tokens} do orçamento.
-
-  \item[H2 (MoE com os mesmos parâmetros totais).] O MoE com os mesmos
-  parâmetros totais (treino~3) fica próximo do \emph{vanilla} em BPB, ou pouco
-  pior, usando um quarto da computação de FFN por \emph{token}. Na vazão, o
-  ganho deve ser pequeno ou nulo, porque o despacho dos \emph{tokens} aos
-  especialistas tem um custo que não diminui com o tamanho de cada um.
-
-  \item[H3 (balanceamento).] Sem a perda auxiliar de balanceamento, a
-  utilização dos especialistas fica desequilibrada em pelo menos uma camada,
-  com entropia normalizada claramente abaixo de~1. Com ela, a utilização fica
-  próxima da uniforme durante todo o treino.
-
-  \item[H4 (especialização).] Os especialistas se especializam mais pelo tipo
-  de \emph{token} (palavras funcionais, números, pontuação, citações) do que
-  pela área do trabalho, isto é, a informação mútua normalizada entre
-  especialista e categoria do \emph{token} supera a informação mútua
-  normalizada entre especialista e centro em todas as camadas. A análise de
-  roteamento do Mixtral encontrou padrões sintáticos, e não por
-  domínio~\cite{jiang2024mixtral}.
-
-  \item[H5 (RMSNorm + SwiGLU).] Trocar a LayerNorm por RMSNorm e o FFN com
-  GELU por SwiGLU, com o mesmo número de parâmetros, reduz o BPB de validação
-  em relação ao \emph{vanilla}, como as variantes GLU reduziram a perplexidade
-  em~\cite{shazeer2020glu}.
+\begin{description}\setlength{\itemsep}{0pt}
+  \item[H1.] O treino~2 tem BPB pelo menos 0,01 menor que o \emph{vanilla}.
+  \item[H2.] O treino~3 fica a até 0,01 BPB do \emph{vanilla} e tem vazão maior.
+  \item[H3.] Sem a perda de balanceamento (treino~2b), o roteador concentra os \emph{tokens} em poucos especialistas em alguma camada. Com ela (treino~2), a carga se distribui.
+  \item[H4.] Os especialistas se dividem mais pelo tipo de \emph{token} que
+  pelo centro do texto.
+  \item[H5.] O treino~4 tem BPB pelo menos 0,01 menor que o \emph{vanilla}.
 \end{description}
 
+As contribuições respondem a essas perguntas para esta escala: (i)~a
+capacidade extra do MoE compensa por \emph{token}, mas não em tempo, porque distribuir os \emph{tokens} entre os especialistas reduz a vazão, (ii)~sem a perda de balanceamento, o roteador perde o
+equilíbrio, (iii)~os especialistas aprendem a forma do texto, e não o centro,
+e (iv)~as melhorias densas obtêm dois terços do ganho do MoE sem custo. Código,
+\emph{logs} e \emph{checkpoints} são públicos para
+reprodução\footnote{\url{https://github.com/raissonsouto/gpt2-ptbr-moe}}. As
+Seções~\ref{sec:relacionados} a~\ref{sec:conclusao} trazem trabalhos
+relacionados, metodologia, resultados, discussão, limitações e conclusão.
+
 \section{Trabalhos Relacionados}\label{sec:relacionados}
-% Citar os artigos originais de cada técnica implementada.
 
-\subsection{Transformers decoder-only}
-% \cite{vaswani2017attention}, \cite{radford2019gpt2}, \cite{raschka2024build}
+\subsection{\emph{Transformer}}
 
-\subsection{Mixture of Experts}
-% \cite{shazeer2017moe}, \cite{lepikhin2021gshard}, \cite{fedus2022switch},
-% \cite{jiang2024mixtral}, \cite{qwen3}
+O \emph{Transformer}~\cite{vaswani2017attention} é a arquitetura dos modelos
+de linguagem atuais. Seu mecanismo central, a atenção, deixa cada \emph{token}
+consultar os outros e decidir quanto cada um importa. O
+GPT-2~\cite{radford2019gpt2} empilha blocos de atenção, em que cada
+\emph{token} só vê os anteriores, e de FFN, que transforma cada \emph{token}
+isoladamente, e quebra o texto em pedaços frequentes com o \emph{Byte Pair
+Encoding} (BPE)~\cite{sennrich2016bpe}. O livro de Raschka o treina com o
+otimizador AdamW~\cite{loshchilov2019adamw}, uma taxa de aprendizado que sobe
+no início e cai em cosseno~\cite{loshchilov2017sgdr} e o corte de gradientes
+grandes (\emph{gradient clipping})~\cite{pascanu2013difficulty}.
 
-\subsection{Eficiência de treino}
-% \cite{micikevicius2018mixed}, \cite{dao2022flashattention},
-% \cite{loshchilov2019adamw}
+\subsection{\emph{Mixture of Experts}}
 
-\subsection{Modificação escolhida}
-% Conforme o treino 4: \cite{su2024roformer} (RoPE),
-% \cite{ainslie2023gqa} (GQA), \cite{zhang2019rmsnorm} e
-% \cite{shazeer2020glu} (RMSNorm + SwiGLU).
+Um MoE divide o trabalho entre vários especialistas, redes menores, e usa um
+roteador que escolhe quais deles processam cada entrada, ideia proposta
+em~\cite{jacobs1991adaptive}. A versão esparsa para redes
+profundas~\cite{shazeer2017moe} ativa só os $k$ especialistas com maior
+pontuação (top-$k$) e penaliza o roteador quando ele concentra os
+\emph{tokens} em poucos especialistas. O GShard~\cite{lepikhin2021gshard}
+levou a ideia aos \emph{Transformers}, com dois especialistas por
+\emph{token} e um limite de \emph{tokens} por especialista. O
+Switch~\cite{fedus2022switch} usa um só especialista por \emph{token},
+simplifica essa penalidade, a perda de balanceamento, e calcula o roteador em ponto
+flutuante de 32 bits (fp32), mais estável. O Mixtral~\cite{jiang2024mixtral}
+usa dois de oito especialistas e observou que o roteador separa os
+\emph{tokens} pela sintaxe, e não pelo assunto. O Qwen3~\cite{qwen3} usa muitos especialistas pequenos, 8 de 128, enquanto este trabalho segue o Mixtral, com 2 de 8.
+
+\subsection{Treino eficiente}
+
+Duas técnicas aceleram o treino sem mudar o modelo. Na precisão mista, as contas são feitas em ponto flutuante de 16 bits (fp16), mais rápidas e com menos memória, e a perda é escalada para que gradientes pequenos não virem zero~\cite{micikevicius2018mixed}. O
+\texttt{torch.compile}~\cite{ansel2024pytorch2} transforma o código Python
+num grafo e junta várias operações numa só chamada à GPU (\emph{kernel}).
+
+\subsection{RMSNorm e SwiGLU}
+
+A RMSNorm~\cite{zhang2019rmsnorm} normaliza as ativações só pela escala, a
+raiz da média dos quadrados, sem subtrair a média como a normalização de
+camada (LayerNorm), com qualidade comparável e menor custo. A
+SwiGLU~\cite{shazeer2020glu} é uma FFN com porta: uma projeção, passada pela
+ativação \emph{Sigmoid Linear Unit} (SiLU), controla quanto de outra projeção
+segue adiante. Ela superou FFNs com \emph{Rectified Linear Unit} (ReLU) e
+\emph{Gaussian Error Linear Unit} (GELU) de mesmo tamanho.
 
 \section{Metodologia}\label{sec:metodologia}
 
-\subsection{Corpus, modelo e treino}
-
-O corpus reúne as introduções de 23.026 trabalhos acadêmicos da UFCG,
-extraídas dos PDFs, limpas e particionadas com estratificação por centro em
-20.722 documentos de treino, 1.152 de validação e um teste do mesmo tamanho,
-liberado só depois do prazo. O tokenizador é o de referência da disciplina,
-um BPE em nível de \emph{byte}~\cite{sennrich2016bpe} com vocabulário de
-16.000, treinado só no treino. Cada documento termina com o \emph{token}
-\texttt{<|endoftext|>}, o que dá 27.451.491 \emph{tokens} de treino e
-1.576.142 de validação.
-
-O modelo base é o \texttt{GPTModel} de Raschka~\cite{raschka2024build}
-reduzido a 4 camadas, 4 cabeças de atenção, dimensão $d=256$ e contexto de
-256 \emph{tokens}, com 11.414.016 parâmetros. O treino segue o Apêndice~D do
-livro: AdamW~\cite{loshchilov2019adamw} com \emph{weight decay} de 0,1 só nas
-matrizes, taxa de aprendizado com aquecimento linear até $4\times10^{-4}$ em
-5\% dos passos e decaimento em cosseno até $4\times10^{-5}$, e
-\emph{gradient clipping} em 1,0. Cada passo processa 64 janelas de 256
-\emph{tokens} sem sobreposição, e uma época tem 1.675 passos. A perda de
-validação é medida a cada 10\% do treino, e um \emph{checkpoint} a cada 500
-passos permite retomar sessões interrompidas do Colab. Todos os treinos usam
-o \emph{pipeline} otimizado para a GPU T4: precisão mista em fp16 com
-\texttt{GradScaler}~\cite{micikevicius2018mixed}, atenção com
+\textbf{Corpus, modelo e treino.} O corpus tem as introduções de 23.026
+trabalhos da UFCG, divididas, com estratificação por centro, em 20.722
+documentos de treino, 1.152 de validação e um teste do mesmo tamanho,
+liberado só após o prazo. O tokenizador BPE de referência da disciplina, com
+vocabulário de 16.000 e treinado só no treino, gera, com um
+\texttt{<|endoftext|>} por documento, 27.451.491 \emph{tokens} de treino e
+1.576.142 de validação. O \texttt{GPTModel} do livro tem 4 camadas, 4
+cabeças, $d=256$, contexto de 256 e 11.414.016 parâmetros. O treino segue o
+Apêndice~D do livro: AdamW com \emph{weight decay} de 0,1 só nas matrizes,
+aquecimento linear até $4\times10^{-4}$ em 5\% dos passos, cosseno até
+$4\times10^{-5}$ e \emph{clipping} em 1,0, com lotes de 64 janelas de 256
+\emph{tokens}, 1.675 passos (uma época) e validação a cada 10\%. Todos os
+treinos usam fp16 com \texttt{GradScaler}, a atenção
 \texttt{scaled\_dot\_product\_attention} (SDPA), AdamW \emph{fused} e
-\texttt{torch.compile}. Na T4, de arquitetura Turing, a atenção usa o
-\emph{kernel memory-efficient} do PyTorch, porque o
-FlashAttention~\cite{dao2022flashattention} exige GPUs mais novas. O ganho de
-cada otimização foi medido de forma cumulativa, em rodadas de 200 passos.
+\texttt{torch.compile}.
 
-\subsection{Camada \emph{Mixture of Experts}}
-
-Nos treinos 2 e 3, o FFN de cada bloco vira uma camada MoE com $E=8$
-especialistas, cada um igual ao FFN do livro (linear, GELU, linear) com
-dimensão oculta $h$. Para o vetor $\mathbf{x}$ de um \emph{token}, o roteador
-calcula $\mathbf{p}=\mathrm{softmax}(W_r\mathbf{x})$ e escolhe o conjunto
-$\mathcal{T}$ dos $k=2$ especialistas de maior probabilidade. A saída é
+\textbf{Camada MoE.} Nos treinos 2 e 3, o FFN de cada bloco vira $E=8$
+especialistas, cópias do FFN do livro com dimensão oculta $h$. O roteador
+calcula $\mathbf{p}=\mathrm{softmax}(W_r\mathbf{x})$, escolhe os $k=2$
+especialistas mais prováveis, $\mathcal{T}$, e devolve
 \begin{equation}
   \mathbf{y}=\sum_{i\in\mathcal{T}}
-  \frac{p_i}{\sum_{j\in\mathcal{T}}p_j}\,\mathrm{FFN}_i(\mathbf{x}),
+  \frac{p_i}{\sum_{j\in\mathcal{T}}p_j}\,\mathrm{FFN}_i(\mathbf{x}).
 \end{equation}
-o que equivale ao softmax só sobre os $k$ escores escolhidos, como no
-Mixtral~\cite{jiang2024mixtral}. Para evitar que o roteador concentre os
-\emph{tokens} em poucos especialistas, a perda de treino soma, com peso
-$\alpha=0{,}01$, a perda auxiliar do Switch Transformer~\cite{fedus2022switch},
-calculada em cada camada sobre os $N$ \emph{tokens} do lote:
+Com peso $\alpha=0{,}01$ (0 no treino~2b), a perda soma, por camada, a de balanceamento do Switch sobre os $N$ \emph{tokens} do lote:
 \begin{equation}
   \mathcal{L}_{\mathrm{aux}}=E\sum_{i=1}^{E}f_iP_i,\qquad
   f_i=\frac{1}{kN}\sum_{t=1}^{N}\mathbf{1}[i\in\mathcal{T}_t],\qquad
   P_i=\frac{1}{N}\sum_{t=1}^{N}p_{t,i},
 \end{equation}
-em que $f_i$ é a fração das escolhas que foram para o especialista~$i$ e
-$P_i$, a probabilidade média que o roteador lhe atribui. A perda vale~1 com
-uso uniforme e $E/k=4$ quando dois especialistas recebem tudo. Como $f_i$ vem
-de um top-$k$, o gradiente passa por $P_i$. A validação mede só a entropia
-cruzada.
+em que $f_i$ é a fração das escolhas do especialista~$i$ e $P_i$, sua
+probabilidade média. A validação mede só a entropia cruzada. O roteador roda
+em fp32, pois o softmax em fp16 é instável~\cite{fedus2022switch}. O despacho, que envia cada \emph{token} aos especialistas escolhidos e junta suas saídas, é um laço sobre os especialistas, que quebra o grafo do \texttt{torch.compile}. Sem fator de capacidade, o limite de \emph{tokens} por especialista, nenhum \emph{token} é descartado. Testes
+(\texttt{logs/testes\_moe.txt}) confirmam que, com $E=k=1$, a camada reproduz
+o FFN do livro, que $\mathcal{L}_{\mathrm{aux}}$ vale 1,03 com roteador
+aleatório e 4 com tudo em dois especialistas, e que \emph{tokens} futuros não
+alteram saídas anteriores. Com $h=512$ (treino~2), cada \emph{token} usa $k\cdot h=1024$, como no \emph{vanilla}, e com $h=128$ (treino~3), os especialistas somam $E\cdot h=1024$.
 
-O roteador roda em fp32 mesmo dentro do \texttt{autocast}, porque o softmax
-em fp16 é instável~\cite{fedus2022switch}. Não há fator de capacidade, isto
-é, nenhum \emph{token} é descartado, e a saída de um \emph{token} não depende
-dos outros do lote, o que preserva a causalidade. O despacho percorre os
-especialistas, e cada um processa só os \emph{tokens} que o escolheram. Essas
-formas dependem dos dados e ficam fora do grafo do \texttt{torch.compile}
-(\emph{graph break}), o que penaliza a vazão do MoE. Os testes confirmam que,
-com $E=k=1$, a camada reproduz exatamente o FFN do livro, que a perda auxiliar
-vale 1,03 com o roteador aleatório e 4,00 com dois especialistas recebendo
-tudo, e que trocar \emph{tokens} futuros não altera as saídas das posições
-anteriores.
+\textbf{Modificação escolhida.} O treino~4 troca as nove LayerNorms por
+RMSNorm sem viés e o FFN por SwiGLU sem vieses,
+$W_3\big(\mathrm{SiLU}(W_1\mathbf{x})\odot W_2\mathbf{x}\big)$, com $h=688$:
+$3\cdot256\cdot688\approx2\cdot256\cdot1024$, e 688, múltiplo de 16,
+favorece os \emph{tensor cores}.
 
-A Tabela~\ref{tab:configs} resume o dimensionamento. No treino~2, $h=512$:
-cada \emph{token} usa $k\cdot h=1024$, o mesmo FFN do \emph{vanilla}, e o
-modelo tem quatro vezes os parâmetros de FFN. No treino~3, $h=128$: os oito
-especialistas somam $E\cdot h=1024$, os mesmos parâmetros do FFN do
-\emph{vanilla}, mas cada \emph{token} usa só um quarto deles. Uma ablação
-repete o treino~2 com $\alpha=0$ para testar H3.
-
-\begin{table}[ht]
-\centering
-\caption{Configurações comparadas. Os roteadores somam $4\times256\times8$
-parâmetros, e as pequenas diferenças restantes vêm dos vieses e das normas.}
-\label{tab:configs}
-\small
-\begin{tabular}{@{}lrrrrr@{}}
-\toprule
-Treino & Espec. & Top-$k$ & Dim.\ oculta & Parâm.\ totais & Parâm.\ ativos \\
-\midrule
-1 -- \emph{Vanilla}          & --  & --  & 1024 & 11.414.016 & 11.414.016 \\
-2 -- MoE (ativos)            & 8   & 2   & 512  & 17.733.120 & 11.423.232 \\
-3 -- MoE (totais)            & 8   & 2   & 128  & 11.429.376 &  9.847.296 \\
-4 -- RMSNorm + SwiGLU        & --  & --  & 688  & 11.422.976 & 11.422.976 \\
-Ablação -- MoE, $\alpha=0$   & 8   & 2   & 512  & 17.733.120 & 11.423.232 \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\subsection{Modificação escolhida: RMSNorm e SwiGLU}
-
-O treino~4 troca as nove LayerNorms por RMSNorm~\cite{zhang2019rmsnorm}, que
-normaliza pela raiz da média dos quadrados, sem subtrair a média e sem viés,
-e o FFN por SwiGLU~\cite{shazeer2020glu},
-$W_3\big(\mathrm{SiLU}(W_1\mathbf{x})\odot W_2\mathbf{x}\big)$, sem vieses.
-Com três matrizes em vez de duas, a dimensão oculta cai para $h=688$, já que
-$3\cdot256\cdot688\approx2\cdot256\cdot1024$, e 688 é o múltiplo de 16 mais
-próximo, o que favorece os \emph{tensor cores} em fp16. O modelo fica com
-8.960 parâmetros a mais que o \emph{vanilla} (+0,08\%).
-
-\subsection{Protocolo e métricas}
-
-Cada comparação muda uma coisa de cada vez, com o mesmo tokenizador, o mesmo
-orçamento e os mesmos hiperparâmetros, sem ajuste por variante. A semente é a
-mesma (123), o que fixa a ordem dos lotes e faz as partes comuns aos modelos,
-como \emph{embeddings} e atenção, começarem com os mesmos pesos. Cada
-configuração roda uma vez, e, sem repetições, diferenças pequenas não são
-conclusivas, por isso a análise se apoia também na forma das curvas. As
-métricas são a perda de entropia cruzada na validação e a perplexidade; os
-bits por byte,
+\textbf{Protocolo e métricas.} Cada comparação muda uma coisa só, com os
+mesmos tokenizador, orçamento e hiperparâmetros. O orçamento é fixado em \emph{tokens}, como pede o enunciado, o que favorece os modelos mais lentos, e o efeito de fixar o tempo é discutido na Seção~\ref{sec:discussao}. A semente 123 fixa a ordem
+dos lotes e os pesos iniciais comuns, e cada configuração roda uma vez. As
+métricas são perda, perplexidade e BPB de validação, parâmetros totais e
+ativos, vazão (após o passo 20, sem compilação e avaliações), memória de
+pico, tempo total e amostras gulosas para os três \emph{prompts} da
+disciplina, com
 $\mathrm{BPB}=\sum_t-\ln p(x_t\mid x_{<t})\big/\big(\ln2\cdot\sum_t b(x_t)\big)$,
-em que $b(x_t)$ é o número de \emph{bytes} UTF-8 do \emph{token} e o fim de
-documento conta como um \emph{byte}; os parâmetros totais e ativos por
-\emph{token}; a vazão em \emph{tokens} por segundo, medida após o passo 20,
-fora a compilação e as avaliações; a memória de pico; o tempo de parede
-acumulado entre sessões; e amostras com decodificação gulosa para os três
-\emph{prompts} fixos da disciplina. O BPB de teste é calculado depois do
-prazo, sobre os \emph{checkpoints} cujo \emph{hash} SHA-256 foi registrado
-antes, e todos os números vêm dos \emph{logs} em CSV do repositório.
+em que $b(x_t)$ é o número de \emph{bytes} UTF-8 do \emph{token}, e o fim de
+documento conta como um.
 
-\subsection{Análise dos especialistas}
-
-A utilização é registrada a cada 10 passos, por camada, como a fração $f_i$
-dos \emph{tokens} de cada especialista. O desequilíbrio é medido pela
-entropia normalizada $H(\mathbf{f})/\ln E$, que vale~1 no uso uniforme e
-$1/3$ quando dois especialistas recebem tudo. Para a especialização (H4),
-cada \emph{token} da validação recebe uma de cinco categorias: citação no
-formato da ABNT, como ``(SILVA, 2010)'', reconhecida por expressão regular;
-número; pontuação; palavra funcional, isto é, artigo, preposição, conjunção
-ou pronome; ou outros. Cada \emph{token} também herda o centro do seu
-documento. Os modelos treinados roteiam a validação em janelas de 256
-\emph{tokens}, e as escolhas são cruzadas com esses rótulos. A preferência de
-um especialista $e$ por um rótulo $c$ é medida pelo \emph{lift}
-$P(e\mid c)/P(e)$, que vale~1 sem preferência, e a associação entre o
-especialista $S$ e um rótulo $L$, pela informação mútua normalizada
-$I(L;S)/H(S)$, a fração da incerteza sobre o especialista que desaparece
-quando se conhece o rótulo. O rótulo pode ser a categoria, o centro ou o
-próprio \emph{token}, que serve de referência.
+\textbf{Análise dos especialistas.} A utilização é registrada a cada 10
+passos como a fração $f_i$ das escolhas, por camada, e resumida pela entropia
+normalizada $H(\mathbf{f})/\ln E$, 1 no uso uniforme, que decide H3. Cada
+\emph{token} da validação recebe o centro do documento e uma categoria:
+citação no padrão da Associação Brasileira de Normas Técnicas (ABNT), achada
+por expressão regular, número, pontuação, palavra funcional ou outros. As
+escolhas dos modelos, em janelas de 256 \emph{tokens}, são cruzadas com esses
+rótulos pelo \emph{lift} $P(e\mid c)/P(e)$ (1 sem preferência) e pela
+informação mútua normalizada $I(L;S)/H(S)$, a fração da incerteza sobre o
+especialista $S$ explicada pelo rótulo $L$ (categoria, centro ou, como referência, o \emph{token}). H4 se confirma se a da categoria supera a do centro em cada camada.
 
 \section{Resultados}\label{sec:resultados}
 
-\subsection{Treino otimizado}
+\textbf{Treino otimizado.} A Tabela~\ref{tab:otimizacoes} mostra o efeito cumulativo das otimizações no
+\emph{vanilla}. O fp16 multiplicou a vazão por 1,60 e reduziu a memória de pico em 15\%. A SDPA somou 16\% de vazão e 8\% menos memória, por não guardar a matriz de atenção de cada cabeça, e o AdamW \emph{fused}, só 3,5\%, pois a atualização pesa pouco num modelo desse tamanho. O \texttt{torch.compile} somou 70\% de vazão e 17\% menos memória, provavelmente por fundir operações elemento a elemento, que pesam muito com $d=256$. No total, o \emph{pipeline} processa 3,27 vezes mais
+\emph{tokens} por segundo com 35\% menos memória.
 
-A Tabela~\ref{tab:otimizacoes} mostra o efeito cumulativo das quatro
-otimizações no \emph{vanilla}. A precisão mista em fp16 multiplicou a vazão
-por 1,60 e reduziu a memória de pico em 15\%. A atenção SDPA acrescentou 16\% de vazão e reduziu a
-memória em mais 8\%, porque deixa de guardar a matriz de atenção de cada
-cabeça. O AdamW \emph{fused} ganhou só 3,5\%, já que a atualização dos
-parâmetros pesa pouco num modelo de 11 milhões de parâmetros. O
-\texttt{torch.compile} deu o maior ganho isolado, 70\% de vazão e 17\% menos
-memória, provavelmente porque, com dimensão 256, as multiplicações de
-matrizes são pequenas e boa parte do tempo vai para operações elemento a
-elemento e lançamentos de \emph{kernels}, que a compilação funde. No total, o
-\emph{pipeline} otimizado processa 3,27 vezes mais \emph{tokens} por segundo
-com 35\% menos memória. Uma medição anterior, em outra sessão do Colab, deu
-3,19 vezes, o que indica uma variação de alguns pontos percentuais entre
-sessões.
-
-\begin{table}[ht]
+\begin{table}[t]
 \centering
 \caption{Efeito cumulativo de cada otimização no \emph{vanilla}, em rodadas
-de 200 passos na T4.}\label{tab:otimizacoes}
+de 200 passos na T4. O fp16 inclui o \texttt{GradScaler}.}\label{tab:otimizacoes}
 \small
-\begin{tabular}{@{}lrrr@{}}
+\begin{tabular}{@{}lrrrrr@{}}
 \toprule
-Configuração & Mil \emph{tokens}/s & Aceleração & Memória de pico (MiB) \\
+ & fp32 & + fp16 & + SDPA & + AdamW \emph{fused} & + \texttt{torch.compile} \\
 \midrule
-fp32, sem otimizações                       & 46,3  & 1,00$\times$ & 6.875 \\
-+ fp16 e \texttt{GradScaler}                & 73,9  & 1,60$\times$ & 5.869 \\
-+ atenção SDPA                              & 85,7  & 1,85$\times$ & 5.422 \\
-+ AdamW \emph{fused}                        & 88,7  & 1,92$\times$ & 5.422 \\
-+ \texttt{torch.compile}                    & 151,3 & 3,27$\times$ & 4.494 \\
+Mil \emph{tokens}/s     & 46,3  & 73,9  & 85,7  & 88,7  & 151,3 \\
+Aceleração              & 1,00$\times$ & 1,60$\times$ & 1,85$\times$ & 1,92$\times$ & 3,27$\times$ \\
+Memória de pico (MiB)   & 6.875 & 5.869 & 5.422 & 5.422 & 4.494 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\subsection{Qualidade e custo dos modelos}
+\textbf{Qualidade e custo.} O MoE com os mesmos parâmetros ativos (treino~2) teve o menor BPB
+(Tabela~\ref{tab:resultados}), 0,029 abaixo do \emph{vanilla} (1,9\%), e
+atingiu a perda final do \emph{vanilla} já na avaliação de 80\% do treino
+(Figura~\ref{fig:curvas}), ao custo de 31\% da vazão e 18\% a mais de
+memória. O MoE com os mesmos parâmetros totais (treino~3) foi o pior, 0,027
+acima do \emph{vanilla}, e 25\% mais lento, apesar de usar um quarto da
+computação de FFN por \emph{token}. RMSNorm e SwiGLU (treino~4) reduziram o
+BPB em 0,020 sem perder vazão e com 4\% menos memória, e lideraram a
+validação até a avaliação de 40\% do treino, mas o treino~2 passou à frente a partir da de 50\%. A posição em relação ao \emph{vanilla} se mantém em todas as
+avaliações (treinos 2, 2b e 4 sempre abaixo, treino~3 sempre acima).
+Com
+decodificação gulosa, todos os modelos entram em repetição após poucos
+\emph{tokens}, como em ``No contexto brasileiro, a partir da pesquisa, a
+pesquisa, a pesquisa'', o que é esperado nesse tamanho, sem diferença
+qualitativa clara entre eles (\texttt{logs/amostras.md}).
 
-A Tabela~\ref{tab:resultados} resume os cinco treinos, e a
-Figura~\ref{fig:curvas} mostra as curvas de perda. O MoE com os mesmos
-parâmetros ativos (treino~2) teve o menor BPB, 1,4930, 0,029 abaixo do
-\emph{vanilla} (1,9\%), e atingiu a perda final do \emph{vanilla} já na
-avaliação de 80\% do treino. Esse ganho custou 31\% da vazão e 18\% a mais
-de memória. O MoE com os mesmos parâmetros totais (treino~3) foi o pior,
-com BPB 0,027 acima do \emph{vanilla}, e também foi 25\% mais lento, apesar
-de usar só um quarto da computação de FFN por \emph{token}. O treino~4, com
-RMSNorm e SwiGLU, reduziu o BPB em 0,020 sem perder vazão e com 4\% menos
-memória. Ele liderou a validação até a avaliação de 40\% do treino, e o
-treino~2 passou à frente a partir da de 50\%. A ordem em relação ao
-\emph{vanilla} se estabelece cedo e se mantém em todas as avaliações: os treinos 2 e 4 e a ablação ficam abaixo do
-\emph{vanilla} em todas elas, e o treino~3 fica acima em todas. Como cada
-configuração rodou uma vez, diferenças dessa ordem, entre 0,01 e 0,03 BPB,
-não têm teste de significância, mas a consistência ao longo das curvas
-reduz a chance de serem ruído de uma única avaliação.
-
-\begin{table}[ht]
+\begin{table}[t]
 \centering
-\caption{Resultados na validação ao fim de uma época. O tempo do
-\emph{vanilla} vem da sessão da semana~1, cujo \emph{log} não tinha a coluna
-de tempo.}\label{tab:resultados}
+\caption{Configurações e resultados na validação ao fim de uma época. Os
+roteadores somam $4\times256\times8$ parâmetros, e as demais diferenças são
+vieses e normas. O tempo do \emph{vanilla} vem do notebook da
+semana~1.}\label{tab:resultados}
 \small
-\begin{tabular}{@{}lrrrrrrr@{}}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrrrr@{}}
 \toprule
-Modelo & Perda & Perplex. & BPB & $\Delta$BPB & Mil \emph{tok.}/s & MiB & Min \\
+ & \multicolumn{2}{c}{Parâm.\ (M)} & & & & & Mil & & \\
+\cmidrule(lr){2-3}
+Modelo & Totais & Ativos & Perda & Perplex. & BPB & $\Delta$BPB & \emph{tok.}/s & MiB & Min \\
 \midrule
-1 -- \emph{Vanilla}          & 5,278 & 196,0 & 1,5220 & --      & 152,6 & 4.494 & 4,2 \\
-2 -- MoE (ativos)            & 5,177 & 177,2 & 1,4930 & $-$0,0290 & 105,1 & 5.300 & 6,0 \\
-3 -- MoE (totais)            & 5,370 & 214,9 & 1,5487 & $+$0,0267 & 113,8 & 4.480 & 5,4 \\
-4 -- RMSNorm + SwiGLU        & 5,209 & 182,9 & 1,5021 & $-$0,0199 & 151,1 & 4.321 & 4,2 \\
-Ablação -- MoE, $\alpha=0$   & 5,244 & 189,4 & 1,5122 & $-$0,0098 & 103,4 & 4.753 & 5,9 \\
+1 -- \emph{Vanilla}       & 11,41 & 11,41 & 5,278 & 196,0 & 1,5220 & --        & 152,6 & 4.494 & 4,2 \\
+2 -- MoE (ativos)         & 17,73 & 11,42 & 5,177 & 177,2 & 1,4930 & $-$0,0290 & 105,1 & 5.300 & 6,0 \\
+2b -- Sem balanceamento  & 17,73 & 11,42 & 5,244 & 189,4 & 1,5122 & $-$0,0098 & 103,4 & 4.753 & 5,9 \\
+3 -- MoE (totais)         & 11,43 &  9,85 & 5,370 & 214,9 & 1,5487 & $+$0,0267 & 113,8 & 4.480 & 5,4 \\
+4 -- RMSNorm + SwiGLU     & 11,42 & 11,42 & 5,209 & 182,9 & 1,5021 & $-$0,0199 & 151,1 & 4.321 & 4,2 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\begin{figure}[ht]
+\begin{figure}[t]
 \centering
-\includegraphics[width=\textwidth]{curvas_loss.png}
+\includegraphics[width=0.8\textwidth]{curvas_loss.png}
 \caption{Perda de treino (média móvel) e de validação, em nats por
 \emph{token}, ao longo de uma época.}\label{fig:curvas}
 \end{figure}
 
-\subsection{Utilização dos especialistas}
+\textbf{Utilização dos especialistas.} Com a perda de balanceamento, a utilização ficou uniforme
+(Figura~\ref{fig:utilizacao}): depois de uma queda no aquecimento (0,82 no passo 40 do treino~2), a entropia normalizada não caiu abaixo de 0,94 após o aquecimento (passo 84) nos treinos 2 e 3 e terminou acima de
+0,99, com o especialista mais usado recebendo de 13\% a 17\% das escolhas
+(12,5\% no uso uniforme). Sem ela, as camadas 1 a 3 quase colapsaram no
+início (a camada~3 chegou a 0,34 no passo 60, perto do mínimo de 1/3) e se
+recuperaram só em parte, terminando em 0,92, 0,80 e 0,82, com um especialista
+recebendo de 31\% a 39\% das escolhas. A camada~0 ficou equilibrada. O treino~2b terminou 0,019 BPB acima do treino~2.
 
-Com a perda auxiliar, a utilização ficou praticamente uniforme
-(Figura~\ref{fig:utilizacao}). Depois do passo 200, a entropia normalizada
-não caiu abaixo de 0,97 em nenhuma camada dos treinos 2 e 3 e terminou
-acima de 0,99, com o especialista mais usado recebendo entre 13\% e 17\% das
-escolhas, perto dos 12,5\% do uso uniforme. Sem a perda auxiliar, as camadas
-1 a 3 quase colapsaram no início do treino: a entropia da camada~3 chegou a
-0,34 no passo 60, perto do mínimo de 1/3, que corresponde a dois
-especialistas recebendo tudo. Depois disso, a utilização se recuperou só em
-parte e terminou em 0,92, 0,80 e 0,82 nas camadas 1, 2 e 3, com um
-especialista recebendo de 31\% a 39\% das escolhas. A camada~0 ficou
-equilibrada mesmo sem a perda. A ablação terminou com BPB 0,019 acima do
-treino~2, mas ainda abaixo do \emph{vanilla}.
-
-\begin{figure}[ht]
+\begin{figure}[t]
 \centering
-\includegraphics[width=\textwidth]{utilizacao_especialistas.png}
-\caption{Entropia normalizada da utilização dos especialistas, por camada.
-A linha tracejada marca 1/3, o valor com dois especialistas recebendo todas
-as escolhas.}\label{fig:utilizacao}
+\includegraphics[width=0.8\textwidth]{utilizacao_especialistas.png}
+\caption{Entropia normalizada da utilização dos especialistas, por camada. A linha tracejada marca 1/3, dois especialistas recebendo tudo.}\label{fig:utilizacao}
 \end{figure}
 
-\subsection{Especialização dos especialistas}
+\textbf{Especialização.} O roteamento depende muito mais do tipo de \emph{token} que da área. Nos três
+modelos MoE, a informação mútua normalizada com a categoria vai de 0,02 a
+0,16, e com o centro não passa de 0,003, pelo menos 29 vezes menor em cada camada. A identidade do \emph{token} explica de 41\% a 50\% da incerteza
+sobre o especialista. A especialização é mínima na camada~0 e maior nas
+seguintes (Figura~\ref{fig:lift}). No treino~2, a pontuação prefere os
+especialistas 3 e 7 já na camada~0 (\emph{lift} de 2,9 e 2,1), e, na
+camada~3, o especialista~6 reúne citações e números (4,2 e 4,5). O \emph{lift} dos
+centros fica entre 0,72 e 1,25, quase todo entre 0,9 e 1,1, com os maiores desvios no especialista~6 da camada~3.
 
-O roteamento depende muito mais do tipo de \emph{token} que da área do
-trabalho. Nos três modelos MoE, a informação mútua normalizada entre
-especialista e categoria do \emph{token} vai de 0,02 a 0,16, enquanto a
-entre especialista e centro não passa de 0,003, e, camada a camada, a
-primeira é de 29 a 320 vezes maior. A identidade do próprio
-\emph{token} explica de 41\% a 50\% da incerteza sobre o especialista. A
-especialização cresce com a profundidade (Figura~\ref{fig:lift}). Na
-camada~0 do treino~2, a preferência mais clara é a da pontuação, com \emph{lift}
-de 2,9 e 2,1 nos especialistas 3 e 7. Na camada~2, o especialista~7 recebe
-citações e pontuação (\emph{lift} de 3,3 e 4,2), e as palavras funcionais se
-concentram nos especialistas 3 e 4 (2,4 e 2,9). Na camada~3, o
-especialista~6 reúne citações e números (4,2 e 4,5). Já o \emph{lift} dos
-centros fica entre 0,72 e 1,25, quase todo entre 0,9 e 1,1. Os maiores
-desvios aparecem justamente no especialista~6 da camada~3, o que sugere que
-eles refletem a frequência de citações e números em cada área, e não o
-assunto dos textos.
-
-\begin{figure}[ht]
+\begin{figure}[t]
 \centering
-\includegraphics[width=\textwidth]{lift_categoria_moe_ativos.png}
-\caption{\emph{Lift} de cada categoria de \emph{token} por especialista no
-treino~2 (MoE com os mesmos parâmetros ativos). Vermelho indica preferência
-acima da média, e azul, abaixo.}\label{fig:lift}
+\includegraphics[width=0.8\textwidth]{lift_categoria_moe_ativos.png}
+\caption{\emph{Lift} de cada categoria de \emph{token} por especialista no treino~2. Vermelho indica preferência acima da média, e azul, abaixo.}\label{fig:lift}
 \end{figure}
-
-\subsection{Amostras geradas}
-
-Com decodificação gulosa, todos os modelos entram em repetição depois de
-poucos \emph{tokens}, como em ``No contexto brasileiro, a partir da
-pesquisa, a pesquisa, a pesquisa'', o que é esperado em modelos desse tamanho
-treinados por uma época. Os modelos MoE produzem alguns termos de domínio,
-como ``recursos hídricos'', mas as amostras não mostram diferença
-qualitativa clara entre os modelos. Todas estão em
-\texttt{logs/amostras.md} no repositório.
 
 \section{Discussão}\label{sec:discussao}
-% Retomar H1--H5. Explicar por que funcionou ou não. Cautela com
-% diferenças pequenas (uma semente por configuração).
+
+H1, H4 e H5 se confirmaram, H3 com uma ressalva, e H2 foi refutada.
+
+\textbf{Qualidade por \emph{token}, não por segundo (H1).} O treino~2 foi o
+melhor modelo, mas a comparação fixa os \emph{tokens}, não o tempo: o tempo
+de GPU do treino~2, na vazão do \emph{vanilla}, daria cerca de 45\% mais
+\emph{tokens}, e não se sabe se o \emph{vanilla} ainda ficaria atrás.
+
+\textbf{O despacho domina a vazão (H2).} O treino~3 ficou 0,027 BPB acima do \emph{vanilla}, além da margem de 0,01, e foi mais lento. Os treinos 2 e 3
+diferem por um fator de quatro no custo de FFN por \emph{token}, mas só
+8\% na vazão: o tempo deve ir para o despacho, que seleciona, copia e devolve os \emph{tokens} de cada especialista, e para a quebra do grafo, o que não foi medido com um \emph{profiler}.
+
+\textbf{O balanceamento é necessário (H3).} Com a perda, a utilização só se desequilibrou durante o aquecimento, a ressalva a H3. Sem ela, três das
+quatro camadas quase colapsaram nos primeiros passos, o que é coerente com o ciclo de reforço descrito em~\cite{shazeer2017moe}: os especialistas mais escolhidos recebem mais gradiente e
+passam a ser ainda mais escolhidos. Ainda assim, o treino~2b empatou com o \emph{vanilla}, dentro da margem de 0,01. Por que a camada~0 ficou equilibrada, não se sabe.
+
+\textbf{Roteamento lexical (H4).} Os especialistas se dividem pela
+forma do texto, como no Mixtral~\cite{jiang2024mixtral}: o centro explica menos de 0,3\% da incerteza. Os maiores desvios por centro estão no especialista que reúne citações e números, o que sugere diferenças na frequência dessas categorias entre as áreas, e não no assunto.
+
+\textbf{A modificação mais barata (H5).} RMSNorm e SwiGLU obtiveram dois
+terços do ganho do treino~2 (0,020 contra 0,029 BPB) sem perder vazão, a
+melhor relação entre ganho e custo do estudo. A combinação com o MoE não foi
+testada.
+
+Essas conclusões se apoiam em diferenças de 0,01 a 0,03 BPB, com uma semente
+por configuração e sem teste de significância. A posição em relação ao \emph{vanilla} se manteve em todas as avaliações, o que mostra estabilidade ao longo do treino, mas não substitui várias sementes. A ordem entre os treinos 2 e 4, separados por 0,009 BPB, dentro da margem, mudou ao longo do treino e é a conclusão menos segura.
 
 \section{Limitações e Ameaças à Validade}\label{sec:limitacoes}
-% Escala reduzida, uma semente, uma época, GPU T4 (sem bf16), corpus
-% de domínio único.
+
+\textbf{Escala e repetições.} Com 11 milhões de parâmetros e cerca de 2,4
+\emph{tokens} por parâmetro no \emph{vanilla}, os modelos estão longe da escala dos ganhos do MoE~\cite{shazeer2017moe,fedus2022switch}, e os resultados não se extrapolam. Com uma semente e uma época, não há
+estimativa de variância, e diferenças abaixo de 0,01 BPB não devem ser
+interpretadas.
+
+\textbf{Orçamento e hiperparâmetros.} Fixar os \emph{tokens}, e não o tempo,
+favorece os modelos mais lentos, como os MoE, e pode mudar a conclusão de H1.
+Os hiperparâmetros, inclusive $\alpha$, são os mesmos para todos os modelos e
+não foram ajustados: isso evita favorecer uma variante, mas os valores ótimos
+de modelos densos e MoE podem diferir.
+
+\textbf{Implementação e \emph{hardware}.} As conclusões de vazão valem para
+este despacho, com laço nos especialistas e quebras de grafo, e para
+a T4 em fp16, com medições em sessões diferentes do Colab. Um despacho mais eficiente mudaria só a vazão.
+
+\textbf{Análise e teste.} As categorias de \emph{token} vêm de heurísticas
+sujeitas a erros de rotulagem. Num corpus mais diverso que introduções de uma só universidade, a especialização por área pode aparecer. O BPB de teste será medido após o prazo.
 
 \section{Conclusão}\label{sec:conclusao}
-% Resposta à pergunta central; trabalhos futuros.
+
+Nesta escala e neste orçamento, o MoE ganha qualidade por \emph{token}, mas não eficiência. Com os mesmos parâmetros ativos, reduziu o BPB em 1,9\% ao custo de 31\% da vazão e 18\% a mais de memória. Com os mesmos parâmetros totais, perdeu em qualidade e em vazão. A perda de balanceamento evitou o desequilíbrio, e o roteamento separa os \emph{tokens} pela forma,
+e não pela área. RMSNorm e SwiGLU alcançaram dois terços do ganho do MoE sem
+custo adicional. Ficam para trabalhos futuros várias sementes, o mesmo
+tempo de GPU, um despacho mais eficiente, MoE com RMSNorm e SwiGLU e
+escalas maiores.
 
 \section*{Uso de Ferramentas de Inteligência Artificial}
 % Manter atualizada até a entrega final. Revisar cada item antes de submeter.
-Este trabalho utilizou o assistente Claude (Anthropic), via Claude Code, nas
-seguintes atividades: (i)~planejamento do cronograma a partir do enunciado;
-(ii)~geração de rascunhos de código para o loop de treino (warmup, cosine decay,
-gradient clipping, checkpoint e retomada), para a atenção com
-\texttt{scaled\_dot\_product\_attention} e para as medições de desempenho;
-(iii)~criação do esqueleto deste artigo no modelo SBC e de entradas
-bibliográficas iniciais; e (iv)~explicações conceituais sobre as técnicas
-empregadas. Todo o código foi revisado, executado e validado pelo autor (por
-exemplo, a equivalência numérica da atenção com SDPA em relação à implementação
-do livro), e todas as referências foram conferidas nas fontes originais. Os
-números reportados vêm exclusivamente dos logs versionados no repositório; a
-ferramenta não foi usada para gerar ou alterar resultados. O autor assume
-integral responsabilidade pelo conteúdo, pelas análises e pelas conclusões.
+Este trabalho usou o assistente Claude (Anthropic) para:
+(i)~planejar o cronograma e explicar as técnicas; (ii)~rascunhar o código do
+loop de treino, com \emph{checkpoint} e retomada, da atenção com SDPA, das medições de desempenho, da camada MoE, do
+RMSNorm com SwiGLU e da análise dos especialistas; (iii)~organizar o
+repositório, o README e os \emph{checkpoints}, e escrever o
+\texttt{evaluate.py} e a célula do notebook que calculam o BPB de um texto;
+(iv)~conferir os números contra os \emph{logs}, os \emph{hashes} e as referências, e reexecutar sem alterações os testes da camada MoE
+(\texttt{logs/testes\_moe.txt}); e (v)~rascunhar o artigo, do esqueleto às seções, aos resumos e às referências, e
+condensá-lo ao limite de páginas. O autor revisou todo o código e o texto,
+executou os treinos e conferiu a equivalência numérica entre a
+atenção com SDPA e a do livro. Fora a reexecução em~(iv), a ferramenta não gerou nem alterou resultados. O autor assume integral responsabilidade pelo conteúdo.
 
 \bibliographystyle{sbc}
 \bibliography{references}

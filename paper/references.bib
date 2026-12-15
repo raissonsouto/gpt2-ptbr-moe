@@ -1,19 +1,20 @@
-% Artigos originais das técnicas usadas na Atividade 1.
-% Entradas marcadas [VERIFICAR] foram escritas de memória: confirmar
-% autores, venue e ano antes de citar.
+% Artigos originais das técnicas usadas na Atividade 1. Com mais de três
+% autores, a entrada usa "and others" (et al.) por causa do limite de páginas.
+% Título, autores, ano e veículo das entradas citadas foram conferidos em
+% 14/12/2026 no arXiv, nas páginas dos eventos e nos PDFs dos artigos.
 
 @inproceedings{vaswani2017attention,
-  author    = {Vaswani, Ashish and Shazeer, Noam and Parmar, Niki and Uszkoreit, Jakob and Jones, Llion and Gomez, Aidan N. and Kaiser, {\L}ukasz and Polosukhin, Illia},
+  author    = {Vaswani, Ashish and others},
   title     = {Attention Is All You Need},
-  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  booktitle = {NeurIPS},
   year      = {2017}
 }
 
-@techreport{radford2019gpt2,
-  author      = {Radford, Alec and Wu, Jeffrey and Child, Rewon and Luan, David and Amodei, Dario and Sutskever, Ilya},
-  title       = {Language Models are Unsupervised Multitask Learners},
-  institution = {OpenAI},
-  year        = {2019}
+@misc{radford2019gpt2,
+  author = {Radford, Alec and others},
+  title  = {Language Models are Unsupervised Multitask Learners},
+  note   = {OpenAI},
+  year   = {2019}
 }
 
 @book{raschka2024build,
@@ -26,28 +27,28 @@
 @inproceedings{sennrich2016bpe,
   author    = {Sennrich, Rico and Haddow, Barry and Birch, Alexandra},
   title     = {Neural Machine Translation of Rare Words with Subword Units},
-  booktitle = {Proceedings of the 54th Annual Meeting of the ACL},
+  booktitle = {ACL},
   year      = {2016}
 }
 
 @inproceedings{shazeer2017moe,
-  author    = {Shazeer, Noam and Mirhoseini, Azalia and Maziarz, Krzysztof and Davis, Andy and Le, Quoc and Hinton, Geoffrey and Dean, Jeff},
+  author    = {Shazeer, Noam and others},
   title     = {Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer},
-  booktitle = {International Conference on Learning Representations (ICLR)},
+  booktitle = {ICLR},
   year      = {2017}
 }
 
 @inproceedings{lepikhin2021gshard,
   author    = {Lepikhin, Dmitry and others},
   title     = {{GShard}: Scaling Giant Models with Conditional Computation and Automatic Sharding},
-  booktitle = {International Conference on Learning Representations (ICLR)},
+  booktitle = {ICLR},
   year      = {2021}
 }
 
 @article{fedus2022switch,
   author  = {Fedus, William and Zoph, Barret and Shazeer, Noam},
   title   = {Switch Transformers: Scaling to Trillion Parameter Models with Simple and Efficient Sparsity},
-  journal = {Journal of Machine Learning Research},
+  journal = {JMLR},
   volume  = {23},
   number  = {120},
   pages   = {1--39},
@@ -62,30 +63,30 @@
 }
 
 @misc{qwen3,
-  author = {{Qwen Team}},
+  author = {Yang, An and others},
   title  = {Qwen3 Technical Report},
   year   = {2025},
-  note   = {arXiv:2505.09388 [VERIFICAR]}
+  note   = {arXiv:2505.09388}
 }
 
 @inproceedings{micikevicius2018mixed,
   author    = {Micikevicius, Paulius and others},
   title     = {Mixed Precision Training},
-  booktitle = {International Conference on Learning Representations (ICLR)},
+  booktitle = {ICLR},
   year      = {2018}
 }
 
 @inproceedings{dao2022flashattention,
-  author    = {Dao, Tri and Fu, Daniel Y. and Ermon, Stefano and Rudra, Atri and R{\'e}, Christopher},
+  author    = {Dao, Tri and others},
   title     = {{FlashAttention}: Fast and Memory-Efficient Exact Attention with {IO}-Awareness},
-  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  booktitle = {NeurIPS},
   year      = {2022}
 }
 
 @inproceedings{loshchilov2019adamw,
   author    = {Loshchilov, Ilya and Hutter, Frank},
   title     = {Decoupled Weight Decay Regularization},
-  booktitle = {International Conference on Learning Representations (ICLR)},
+  booktitle = {ICLR},
   year      = {2019}
 }
 
@@ -107,7 +108,7 @@
 @inproceedings{zhang2019rmsnorm,
   author    = {Zhang, Biao and Sennrich, Rico},
   title     = {Root Mean Square Layer Normalization},
-  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  booktitle = {NeurIPS},
   year      = {2019}
 }
 
@@ -116,4 +117,36 @@
   title  = {{GLU} Variants Improve Transformer},
   year   = {2020},
   note   = {arXiv:2002.05202}
+}
+
+@inproceedings{ansel2024pytorch2,
+  author    = {Ansel, Jason and others},
+  title     = {{PyTorch} 2: Faster Machine Learning Through Dynamic {Python} Bytecode Transformation and Graph Compilation},
+  booktitle = {ASPLOS},
+  year      = {2024}
+}
+
+@inproceedings{loshchilov2017sgdr,
+  author    = {Loshchilov, Ilya and Hutter, Frank},
+  title     = {{SGDR}: Stochastic Gradient Descent with Warm Restarts},
+  booktitle = {ICLR},
+  year      = {2017}
+}
+
+@inproceedings{pascanu2013difficulty,
+  author    = {Pascanu, Razvan and Mikolov, Tomas and Bengio, Yoshua},
+  title     = {On the Difficulty of Training Recurrent Neural Networks},
+  booktitle = {ICML},
+  pages     = {1310--1318},
+  year      = {2013}
+}
+
+@article{jacobs1991adaptive,
+  title={Adaptive mixtures of local experts},
+  author={Jacobs, Robert A. and others},
+  journal={Neural Computation},
+  volume={3},
+  number={1},
+  pages={79--87},
+  year={1991}
 }
